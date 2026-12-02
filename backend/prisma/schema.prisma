@@ -1,0 +1,250 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceRole {
+  OWNER
+  MEMBER
+}
+
+enum SprintStatus {
+  PLANNING
+  ACTIVE
+  COMPLETED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+enum ImpedimentStatus {
+  OPEN
+  RESOLVED
+}
+
+enum RetroCategory {
+  WENT_WELL
+  TO_IMPROVE
+  ACTION_ITEM
+}
+
+model User {
+  id           String                @id @default(uuid()) @db.Uuid
+  name         String                @db.VarChar(120)
+  email        String                @unique @db.VarChar(255)
+  passwordHash String?               @map("password_hash")
+  createdAt    DateTime              @default(now()) @map("created_at")
+  updatedAt    DateTime              @updatedAt @map("updated_at")
+
+  authAccounts AuthAccount[]
+  memberships  WorkspaceMembership[]
+
+  @@map("users")
+}
+
+// Preparada para futuros provedores OAuth (Google, GitHub) sem migração destrutiva
+model AuthAccount {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  provider          String   @db.VarChar(50)
+  providerAccountId String   @map("provider_account_id") @db.VarChar(255)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("auth_accounts")
+}
+
+model Workspace {
+  id                 String   @id @default(uuid()) @db.Uuid
+  name               String   @db.VarChar(120)
+  defaultSprintDays  Int      @default(10) @map("default_sprint_days")
+  defaultHoursPerDay Decimal  @default(8.0) @map("default_hours_per_day") @db.Decimal(4, 2)
+  defaultFocusFactor Decimal  @default(0.7) @map("default_focus_factor") @db.Decimal(4, 2)
+  hoursPerStoryPoint Decimal  @default(4.0) @map("hours_per_story_point") @db.Decimal(5, 2)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  memberships     WorkspaceMembership[]
+  effortBaselines EffortBaseline[]
+  teamMembers     TeamMember[]
+  sprints         Sprint[]
+  tasks           Task[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMembership {
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  workspaceId String        @map("workspace_id") @db.Uuid
+  role        WorkspaceRole @default(OWNER)
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId])
+  @@map("workspace_memberships")
+}
+
+// Tabela de equivalência configurável entre Story Points e Horas Trabalhadas
+model EffortBaseline {
+  id             String   @id @default(uuid()) @db.Uuid
+  workspaceId    String   @map("workspace_id") @db.Uuid
+  storyPoints    Decimal  @map("story_points") @db.Decimal(5, 2)
+  estimatedHours Decimal  @map("estimated_hours") @db.Decimal(6, 2)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, storyPoints])
+  @@map("effort_baselines")
+}
+
+model TeamMember {
+  id                 String   @id @default(uuid()) @db.Uuid
+  workspaceId        String   @map("workspace_id") @db.Uuid
+  name               String   @db.VarChar(120)
+  roleTitle          String   @map("role_title") @db.VarChar(80)
+  defaultHoursPerDay Decimal  @default(8.0) @map("default_hours_per_day") @db.Decimal(4, 2)
+  defaultFocusFactor Decimal? @map("default_focus_factor") @db.Decimal(4, 2)
+  isActive           Boolean  @default(true) @map("is_active")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  workspace        Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  sprintCapacities SprintMemberCapacity[]
+  assignedTasks    Task[]
+  impediments      Impediment[]
+  retroActionCards RetroCard[]
+
+  @@index([workspaceId, isActive])
+  @@map("team_members")
+}
+
+model Sprint {
+  id                             String       @id @default(uuid()) @db.Uuid
+  workspaceId                    String       @map("workspace_id") @db.Uuid
+  name                           String       @db.VarChar(120)
+  goal                           String?      @db.Text
+  startDate                      DateTime     @map("start_date") @db.Date
+  endDate                        DateTime     @map("end_date") @db.Date
+  workingDays                    Int          @map("working_days")
+  status                         SprintStatus @default(PLANNING)
+  plannedPointsSnapshot          Decimal?     @map("planned_points_snapshot") @db.Decimal(7, 2)
+  initialCapacityPointsSnapshot  Decimal?     @map("initial_capacity_points_snapshot") @db.Decimal(7, 2)
+  initialCapacityHoursSnapshot   Decimal?     @map("initial_capacity_hours_snapshot") @db.Decimal(7, 2)
+  deliveredPoints                Decimal?     @map("delivered_points") @db.Decimal(7, 2)
+  startedAt                      DateTime?    @map("started_at")
+  completedAt                    DateTime?    @map("completed_at")
+  createdAt                      DateTime     @default(now()) @map("created_at")
+  updatedAt                      DateTime     @updatedAt @map("updated_at")
+
+  workspace        Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  memberCapacities SprintMemberCapacity[]
+  tasks            Task[]
+  impediments      Impediment[]
+  retroCards       RetroCard[]
+
+  @@index([workspaceId, status])
+  @@map("sprints")
+}
+
+model SprintMemberCapacity {
+  id                   String   @id @default(uuid()) @db.Uuid
+  sprintId             String   @map("sprint_id") @db.Uuid
+  teamMemberId         String   @map("team_member_id") @db.Uuid
+  availableDays        Decimal  @map("available_days") @db.Decimal(5, 2)
+  hoursPerDay          Decimal  @map("hours_per_day") @db.Decimal(4, 2)
+  focusFactor          Decimal  @map("focus_factor") @db.Decimal(4, 2)
+  calculatedHours      Decimal  @map("calculated_hours") @db.Decimal(6, 2)
+  calculatedPoints     Decimal  @map("calculated_points") @db.Decimal(6, 2)
+  manualPointsOverride Decimal? @map("manual_points_override") @db.Decimal(6, 2)
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  sprint     Sprint     @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+  teamMember TeamMember @relation(fields: [teamMemberId], references: [id], onDelete: Restrict)
+
+  @@unique([sprintId, teamMemberId])
+  @@index([teamMemberId])
+  @@map("sprint_member_capacities")
+}
+
+model Task {
+  id             String       @id @default(uuid()) @db.Uuid
+  workspaceId    String       @map("workspace_id") @db.Uuid
+  sprintId       String?      @map("sprint_id") @db.Uuid
+  assigneeId     String?      @map("assignee_id") @db.Uuid
+  title          String       @db.VarChar(200)
+  description    String?      @db.Text
+  effortPoints   Decimal?     @map("effort_points") @db.Decimal(6, 2)
+  estimatedHours Decimal?     @map("estimated_hours") @db.Decimal(6, 2)
+  priority       TaskPriority @default(MEDIUM)
+  status         TaskStatus   @default(TODO)
+  orderIndex     Int          @default(0) @map("order_index")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  sprint      Sprint?      @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+  assignee    TeamMember?  @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  impediments Impediment[]
+
+  @@index([workspaceId, sprintId, orderIndex])
+  @@index([assigneeId])
+  @@map("tasks")
+}
+
+model Impediment {
+  id           String           @id @default(uuid()) @db.Uuid
+  sprintId     String           @map("sprint_id") @db.Uuid
+  taskId       String?          @map("task_id") @db.Uuid
+  teamMemberId String?          @map("team_member_id") @db.Uuid
+  description  String           @db.Text
+  status       ImpedimentStatus @default(OPEN)
+  createdAt    DateTime         @default(now()) @map("created_at")
+  resolvedAt   DateTime?        @map("resolved_at")
+
+  sprint     Sprint      @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+  task       Task?       @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  teamMember TeamMember? @relation(fields: [teamMemberId], references: [id], onDelete: SetNull)
+
+  @@index([sprintId, status])
+  @@map("impediments")
+}
+
+model RetroCard {
+  id          String        @id @default(uuid()) @db.Uuid
+  sprintId    String        @map("sprint_id") @db.Uuid
+  assigneeId  String?       @map("assignee_id") @db.Uuid
+  category    RetroCategory
+  content     String        @db.Text
+  isCompleted Boolean       @default(false) @map("is_completed")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  sprint   Sprint      @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+  assignee TeamMember? @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  @@index([sprintId, category])
+  @@map("retro_cards")
+}
