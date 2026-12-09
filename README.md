@@ -6,7 +6,7 @@ Web app para acompanhamento de cerimônias de Scrum, com foco em **Sprint Planni
 
 ```text
 agile-scrum-app/
-├── docker-compose.yml        # PostgreSQL 16 local (compatível com AWS Aurora PostgreSQL)
+├── docker-compose.yml        # PostgreSQL 16 + Backend API (Docker Compose)
 ├── docs/
 │   ├── PRD.md                # Requisitos Funcionais, Regras de Negócio e RNFs
 │   ├── USER_STORIES.md       # Histórias de Usuário e Critérios de Aceitação
@@ -29,35 +29,33 @@ agile-scrum-app/
 ```
 
 ## Pré-requisitos
-- Node.js 20+ (testado em v26)
+- Node.js 20+ (testado em v26) — necessário para rodar o Frontend localmente
 - npm 10+
-- Docker Desktop (para subir o PostgreSQL 16 local)
+- Docker Desktop (para subir PostgreSQL 16 + Backend)
 
 ## Como executar localmente
 
-### 1. Subir o banco de dados PostgreSQL 16
+### 1. Subir o Banco de Dados e o Backend (Docker Compose)
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
+- O `postgres` sobe na porta `5433` (com healthcheck e persistência em volume `postgres_data`).
+- O `backend` aguarda o banco ficar saudável, gera o Prisma Client, aplica as migrations automaticamente (`prisma migrate deploy`) e inicia em modo desenvolvimento com hot-reload em `http://localhost:3333` (healthcheck: `GET /api/v1/health`).
+- Opcionalmente, copie `.env.example` para `.env` na raiz para personalizar portas, credenciais ou `JWT_SECRET`.
 
-### 2. Configurar e iniciar o Backend
-```bash
-cd backend
-cp .env.example .env
-npm install
-npx prisma migrate dev --name init
-npm run dev
-```
-A API ficará disponível em `http://localhost:3333` (healthcheck: `GET /api/v1/health`).
+> Para criar novas migrations Prisma com o backend rodando no Docker:
+> ```bash
+> docker compose exec backend npx prisma migrate dev --name nome_da_migration
+> ```
 
-### 3. Configurar e iniciar o Frontend
+### 2. Configurar e iniciar o Frontend (separado, fora do Docker)
 ```bash
 cd frontend
 cp .env.example .env
 npm install
 npm run dev
 ```
-O web app ficará disponível em `http://localhost:5173`.
+O web app ficará disponível em `http://localhost:5173` apontando para `http://localhost:3333/api/v1`.
 
 ## Testes e Build
 ```bash
